@@ -16,7 +16,8 @@ Not affiliated with Konami, the SP Football Life team or any club or competition
 | `tools/scoreboards/` | Scripts that generate and validate scoreboard packs from JSON configs. |
 | `tools/cupslab/` | The "Cups Lab" chain: patches and checks (`check_world.py`) that run after a Mod Studio build to add custom cups. |
 | `tools/tondela-adboards/` | Builds the LED-board `.usm` movie (video-only muxer, tile replacement). |
-| `docs/` | Working notes, including `cupslab-chain.txt`. |
+| `tools/texture-audit/` | `dds_audit.py`: finds uncompressed or mipmap-less textures and the VRAM a compressed copy would save. Works for any game that uses .dds. |
+| `docs/` | Working notes: `cupslab-chain.txt`, and `performance-ideas.md` (disk, VRAM, DXVK, Neural Texture Compression). |
 
 ## Notes
 
