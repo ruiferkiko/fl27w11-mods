@@ -1,0 +1,161 @@
+FL27 Cups Lab (Claude for Bern, 4 Dec 2026) - the cups Mod Studio's screens could not give us
+================================================================================================
+baseline-2026-12-04\   everything needed to go back: the world's tables, fl26world.txt, plan/input json,
+                       modules, the Mod Studio recipe, sider.ini, and a copy of the saves (SPGAME\Football Life).
+experiments\           test recipes and plans (built offline with Mod Studio's own code, nothing installed).
+
+Stage 1 - inside Mod Studio's own rules (passes Mod Studio's plan check offline: experiments\stage1_recipe.json)
+  * CAF Cup (all 40 African clubs, knockout) + CAF Super Cup (CAF Champions League champion v CAF Cup winner)
+  * Leagues Cup (July): 4 Liga MX + 4 MLS clubs (Seattle, Inter Miami, LAFC, Columbus) - same 8 every year
+  * FIFA Intercontinental Cup (July): Al Ahly, Real Madrid, Flamengo, Al Hilal - same 4 every year
+  Install = close Mod Studio, copy stage1_recipe.json over recipes\_FL26Megapack.json, Build and install,
+  then re-run tools\integrate_world.py for the new ids. Undo = put baseline recipe back and Build again
+  (or copy baseline-2026-12-04\world back into livecpk\_FL26Megapack).
+
+Stage 2 - our own code on top of a built world (READY: patch_ccups.py, run after every Build)
+  Found in modules\fl26swiss.lua (read_world, lines ~60-70 and ~205-245): a ccup line's entry=<reg>:<pos>
+  takes position 0 = that competition's last winner, 1.. = a league's table place, first= = season-one clubs.
+  Mod Studio's own Recopa uses it (entry=10:0,622:0). patch_ccups.py rewrites the two pre-season cups:
+  * FIFA Intercontinental Cup (8): winners of UCL 4, Libertadores 10, AFC CL Elite 16, CONCACAF 623,
+    CAF CL champion 964:1, OFC CL 703, Sudamericana 622, Europa League 6
+  * Leagues Cup (8): Liga MX top 4 (221) + MLS top 4 (51) of the season before
+  Backup beside each fl26world.txt (.before-cupslab-<date>). Undo = copy it back.
+
+Stage 3 - research (hard: Mod Studio never changes the format of the game's own leagues)
+  * Argentina Apertura/Clausura and MLS East/West tables: copy Mod Studio's split machinery
+    ('split <league> regular=<reg> groups=<reg>' + the regulation rows mksplit writes) onto the game's
+    Argentina (30) and MLS (51) in the world's tables. Needs in-game testing by Bern each step.
+  * Supporters' Shield: the MLS regular table winner is already it; only a trophy/name job.
+
+STATUS 4 Dec 21:20 (Claude)
+- experiments\recipe_v2.json = everything for the rebuild (CAF Cup + CAF Super Cup, Leagues Cup + Intercontinental shells,
+  Bolivia/Ecuador/Paraguay/Venezuela leagues -> Other Latin America pools of their best 8 + CONMEBOL association places,
+  OFC CL fed by OFC Pro League places 9-16). Passes Mod Studio's plan check. COPIED over recipes\_FL26Megapack.json
+  (the old one = baseline-2026-12-04\recipe_FL26Megapack.json, identical to tools\recipe_final_2026-12-04.json).
+- Mod Studio is open with it (Leagues 45); Build and install NOT run yet: a window of another program covered the middle of
+  the screen and the Build click did nothing.
+- After the Build: python3 patch_ccups.py --apply ; then tools\integrate_world.py --apply and the look scripts.
+
+STATUS 4 Dec 22:35 (Claude) - replaces the 21:20 status above
+- BUILT at 21:57 (104 s): the v3 world, from experiments\recipe_v3.json (= tools\recipe_v3_2026-12-04.json; Mod Studio's
+  recipes\_FL26Megapack.json is this file now). 11 leagues + 60 pool groups, 327 new clubs, 127 competitions.
+  Checked after the build: 27,003 of 27,003 FL27 1.2 players present, no club assignment lost.
+  New: CAF Cup (competition 130 / tournament id 255), CAF Super Cup (131 / 257), Leagues Cup (132 / 260),
+  FIFA Intercontinental Cup (133 / 261). Gone: the Bolivia, Ecuador, Paraguay and Venezuela leagues and their cups
+  (their best clubs are pool clubs; the four countries keep 8 CONMEBOL places each as 'association' places).
+  Mod Studio's own check on the built tables: Bolivia 10, Ecuador 12, Paraguay 11, Venezuela 11 clubs to rank (was 2/4/3/1).
+- patch_ccups.py --apply was run (22:08, again 22:30). It changes 3 lines of fl26world.txt (both copies, identical):
+    ccup 260 Leagues Cup: Liga MX Clausura champion (749:0), Apertura champion (748:0), 2 x next best of the Liga MX
+        table; MLS champion (51:0), U.S. Open Cup winner (54:0), 2 x next best of the MLS table
+    ccup 261 FIFA Intercontinental Cup: winners of the Champions League (4), Libertadores (10), AFC CL Elite (16),
+        CONCACAF Champions Cup (623), CAF Champions League (964, else its table leader), OFC Pro League (968, else its
+        table leader), Sudamericana (622), Europa League (6)
+    lpre 707 CONCACAF Champions Cup pre-round: MLS 5-8 now meet the best pool club of Costa Rica, Honduras, Panama
+        and Canada (were MLS 9-12)
+  Season one uses the clubs Mod Studio built the cups with (first=). The file as Mod Studio wrote it is kept beside
+  each copy: fl26world.txt.modstudio-20261204-2208. Undo = copy that file back over fl26world.txt (both places).
+  RUN IT AGAIN AFTER EVERY Build and install in Mod Studio (a build writes fl26world.txt new).
+- How sure: the entry / alt / first syntax is in modules\fl26swiss.lua (lines 205-240) and the fill logic was read in
+  the decompiled fl26swiss.dll. NOT yet seen running. In a career, look in sider.log for lines starting
+  'fl26swiss: cup 260', 'cup 261', 'association country' at the start of July and mid August of season two.
+  Known limit: both July cups play on the same days (5-24 July). A club in both (a Liga MX or MLS club that also won
+  the CONCACAF Champions Cup) has two matches on one day; fine for clubs the game plays itself, not tested for the
+  club you manage.
+- Looks for the four new cups: tools\world_logos.py (emblems 130-133; Carabao moved to 775), world_menus.py,
+  world_gameplans.py, world_scoreboards.py, then tools\integrate_world.py --apply (now the v3 version; the old one is
+  integrate_world.py.v1). KickoffLooks is 1.4. tools\test_kickofflooks.py plays the rules offline.
+
+What Mod Studio 0.4.1 can and cannot do for the cups still on the list (found 4 Dec, 22:20)
+- Recipe key game_cups: [{league: <game league>, league_cup: bool, super_cup: bool, super_name, super_logo, name, logo}]
+  gives a top division of the GAME a league cup and/or a super cup (this is how the Supercopa do Brasil / de Chile, the
+  Carabao Cup and the Taca da Liga exist). TRIED 22:29 for the Supporters' Shield ({league: 166 'MLS First Round',
+  super_cup: true}): Mod Studio answered 'Build did not start: game cups: regulation 166 is not a top division of the
+  game' and changed nothing. With Bern's FL27 1.2 tables (settings.json tables_fl27 = ModStudio\FL27-tables-newest)
+  the top divisions without a super cup are Brazil 29 and Chile 67 (both used already), Scotland 133 and Greece 117;
+  MLS is not in Mod Studio's list of top divisions at all.
+  (With the game's older tables in AppData\FL26ModStudio\tables27 the same recipe passes the plan check - do not
+  trust a check made against tables27.) The recipe was put back to v3 (experiments\recipe_v3_as_built.json).
+  experiments\recipe_v4.json = that failed try (v3 + Supporters' Shield + a 4-club Campeones Cup), kept for reference.
+- A pre-season cup has 4 or 8 clubs, never 2 (Mod Studio refuses). Campeones Cup with exactly two clubs: no safe way
+  found (a super cup always takes its own country's league champion and cup winner). With 4 clubs it works like the
+  Leagues Cup: Liga MX Clausura + Apertura champions, MLS champion + next best (passes the plan check; not built -
+  it would be a third cup on the same July days, so first see the two July cups run in a career).
+  Idea for a real two-club cup, not tried: Mod Studio builds its Recopa as a two-entry cup (plan key ccups, kind
+  super); a copy of that plan entry with entry=749:0,51:0 would need a build run outside Mod Studio's window.
+- MLS East / West cups for 15 clubs each: not possible with these tools (one league cup per league, for all its
+  clubs; pre-season cups stop at 8; the game keeps no conference tables).
+
+FOUND 4 Dec 22:50 - why Mod Studio said MLS "is not a top division"
+- Not Mod Studio's choice and not the game: Bern's livecpk\root competition mod (23 Nov) rewrites the MLS regulations
+  51/166/167 (and Russia 116) in CompetitionRegulation.bin: MLS is put UNDER regulation 99 (an empty 20-club "League")
+  with tier 0. FL27 1.2 itself has MLS as a top division (tier 1, nothing above). Mod Studio reads those tables
+  (ModStudio\FL27-tables-newest = 1.2 + livecpk\root) and only gives super/league cups to top divisions.
+  (FL Mod Studio Discord, support: the dev says Build checks that a league is 'still a top division in your database'.)
+- ModStudio\FL27-tables-mls-top\ = FL27-tables-newest with only those 3 MLS rows put back to the 1.2 rows (README there).
+  With it, Mod Studio's own plan check passes: Supporters' Shield = MLS champion (166) v U.S. Open Cup winner (54),
+  and Liga MX with cup: true + supercup 'Campeones Cup' (a Copa MX comes with it). Recipe: ~/gp/recipe_v5.json (VM).
+  NOT built yet - waiting for Bern. To use: Mod Studio Settings > tables folder = FL27-tables-mls-top, recipe v5, Build.
+- Discord (FL Mod Studio, read only): known bug 'ML stuck on 4 July after season 1' in the July set-up of 0.4.x
+  (super cups, qualifying); devs ask for saves from before 4 July. Keep a save from late June in the test career.
+
+STATUS 4 Dec 23:20 (Claude) - v5 world, BUILT 22:57 (32 s), checked: 27,003/27,003 players, 0 club assignments lost
+- Mod Studio now reads ModStudio\FL27-tables-mls-top (settings.json tables_fl27; the old settings file
+  is kept as experiments\settings.json.before-mls-top). Recipe = tools\recipe_v5_2026-12-04.json
+  (= experiments\recipe_v5.json): v3 + game_cups MLS (166) super cup "Supporters' Shield" + Liga MX cup "Copa MX" and
+  super cup "Campeones Cup".
+- New ids: Copa MX competition 134 / regulation 258, Campeones Cup 135 / 259, Supporters' Shield 136 / 262 (gsuper 262
+  league=166 cup=54 = MLS champion v U.S. Open Cup winner). Everything else kept its ids.
+- patch_ccups.py now also adds cup=166 to the Liga MX league line: Campeones Cup = Liga MX champion v MLS champion
+  (instead of v Copa MX winner). Not seen running: look for 'cup reg 166 won by' / 'Super Cup 259' in sider.log.
+- NEW mls_conference_cups.py: MLS Eastern Conference Cup (competition 150 / regulation 290) and Western (151 / 291),
+  15 clubs each (the real 2026 conferences), made with Mod Studio's own mkcup.py (copy of the game's Belgian Cup,
+  bracket 15) + a ccup line each (like the Carabao Cup's: like=23 draw=byes, cal=1, clubs= invited every season,
+  rounds on days 98, 161, 238, 272 = 8 Apr, 10 Jun, 26 Aug, 29 Sep). Not seen running: look for 'cup 290' / 'cup 291'
+  and 'continental cup(s), N accepted' in sider.log. Undo: the *.before-mlsconf-* files beside the tables and fl26world.txt.
+
+ORDER AFTER EVERY Build and install in Mod Studio:
+  1. python3 C:\FL27Tools\CupsLab\patch_ccups.py --apply
+  2. python3.14 C:\FL27Tools\CupsLab\mls_conference_cups.py --apply
+  3. tools\world_logos.py ; then python3.14 tools\integrate_world.py --apply ; python3 tools\test_kickofflooks.py
+
+4 Dec 23:25: commentary_ids_from_fl26.py --apply (Python 3.14) gave 14 new clubs their FL26 name-speech id (Team.bin u32 @0): Tondela, AVS, Leicester, St. Pauli, Wolfsburg, Pohang, APOEL, Godoy Cruz, Paysandu, Muangthong, Iquique, Union Espanola, Envigado, Tachira. Not heard in game yet. Undo: Team.bin.before-commentary-20261204-2325. Run it after every Build (step 2b).
+
+5 Dec 2026: after every Build also run  python3 patch_confgroups.py --apply  (Select Team: confederation -> league; country rows only for England, Spain, Italy, France, Germany, Portugal, Brazil). Undo: fl26world.txt.before-confgroups-<time> in modules\ and livecpk\_FL26Megapack\.
+5 Dec 2026: club-confederation crests (continent maps) = ModStudio\tools\install_conf_crests.py, written to livecpk\World Logos Claude (a build does not undo it).
+5 Dec 2026 (later): also after every Build:  python3 patch_noflags.py --apply  (no Egypt/Qatar/NZ flags on the CAF/AFC/OFC leagues)  and  python3 patch_menu_order.py --apply  (AFC Champions League row + Outros Clubes Asia at the very bottom). crest_<n>.png are now the continent maps coloured by league (Bern 5 Dec).
+
+STATUS 5 Dec 03:13 (Claude) - v6 world BUILT (41 s): v5 minus the Peru/Uruguay cups (Copa de la Liga Peru, Copa AUF, Supercopa Uruguaya). Recipe = ModStudio\tools\recipe_v6_2026-12-05.json (= AppData recipes\_FL26Megapack.json; old one: _FL26Megapack.json.before-v6-20261205). All other ids unchanged.
+Run after it, all OK: patch_ccups, mls_conference_cups (150/151, 290/291 again), commentary_ids (14), world_logos, integrate_world (v6: no Peru/Uruguay cup looks, no Supercopa Uruguaya pair; accepts KickoffLooks 1.6), patch_confgroups, patch_noflags, patch_menu_order, install_conf_crests (ChatGPT crests), test_kickofflooks 0 without look, check_world OK.
+Full order after every Build: patch_ccups -> mls_conference_cups -> commentary_ids_from_fl26 -> world_logos -> integrate_world -> patch_confgroups -> patch_noflags -> patch_menu_order -> install_conf_crests -> test_kickofflooks / check_world.
+
+STATUS 5 Dec 03:29 (Claude) - v7 world BUILT (48 s): the 40 Other North America pool clubs are now 4 CONCACAF leagues (FL27 leagues need 10..32 clubs): CONCACAF Central American Cup (reg 11, comp 142, slot 28) > Coupe VYV (49/143/49, 2 up/down) [country Costa Rica], CONCACAF Caribbean Cup (60/144/40) > CFU Club Shield (61/145/41) [country Jamaica]. Recipe tools\recipe_v7_2026-12-05.json, made by tools\make_concacaf_leagues.py from the v6 recipe. No CONCACAF Champions Cup places yet.
+v7 additions to the scripts: world_menus/world_gameplans keys cac vyv caribbean cfu_shield (own colours, Mod Studio emblems 142-145); integrate_world PLAN/NAMES/EMB/COUNTRIES (CONCACAF Champions League scoreboards; KickoffLooks countries CentralAmerica/Caribbean mixed); patch_noflags + 11,49,60,61; patch_confgroups CONT + slots 28,49,40,41. ~/gp/world_league_clubs.json updated (leagues 142-145, NA pools removed; old copy .before-v7).
+
+5 Dec 2026, 03:5x (Claude) - v7 follow-up, no rebuild needed:
+- patch_ccups.py LPRE 707 (CONCACAF Champions Cup pre-round, 16 clubs): Liga MX 1-5, MLS 1-5, Central American Cup (reg 11) 1-4,
+  Caribbean Cup (reg 60) 1-2; the two new leagues are the second club of each tie. Applied to both fl26world.txt. Old: patch_ccups.py.before-v7-ccc.
+- stadiums map_teams.txt: 40 lines for the four CONCACAF leagues (backup map_teams.txt.before-concacaf-leagues-20261205).
+- test_kickofflooks.py: 4 more CONCACAF pairs; 0 pairs without a look.
+
+5 Dec 2026, 04:3x (Claude): after patch_menu_order.py also run patch_catlist_tail.py (TEST: AFC CL + Outros Clubes Asia rows to the bottom; --undo reverts).
+- patch_menu_order.py now also orders the folders: CONCACAF = MLS, Liga MX, CAC/VYV, Caribbean/CFU; AFC = Saudi, China+Japan, ACL Two/Challenge.
+- Crests of 142 world clubs + logos 142-145 in livecpk\World Logos Claude (survive a rebuild). Real stadium names in map_teams.txt world lines.
+
+6 Dec 2026 (v8d, Claude): full order after every Build and install (Mod Studio closed afterwards):
+  1. python3 patch_ccups.py --apply
+  2. python3.14 mls_conference_cups.py --apply
+  3. python3.14 commentary_ids_from_fl26.py --apply
+  4. ModStudio\tools: python3 world_logos.py ; python3.14 integrate_world.py --apply
+  5. python3 patch_confgroups.py --apply ; python3 patch_noflags.py --apply ; python3 patch_menu_order.py --apply
+  6. ModStudio\tools: python3 install_conf_crests.py
+  7. ModStudio\tools: python3 boavista_fix.py --apply   (team 200 = Boavista FC, licence, Other Europe pool, Portugal)
+  8. ModStudio\tools: python3 minifaces3d.py
+  9. NEVER ofc_nations.py again (a team added after the Build hangs a new Master League).
+     The OFC nations are 7 SWAPPED national teams in Mod Studio's BASE tables (ofc_swap.py, 8 Dec 02:44): Afghanistan=Fiji, Pakistan=PNG, Yemen=Samoa, Brunei=Solomon, Laos=New Caledonia, Nepal=Tahiti, Somalia=Vanuatu.
+     After the Build: python3.14 ModStudio\tools\ofc_squads.py --apply  (real squads, same rows)
+     (old line, do not run:) ModStudio\tools: python3.14 ofc_nations.py --apply  (Fiji 1139, New Caledonia 1140, PNG 1142, Samoa 1143, Solomon 1144, Tahiti 1145, Vanuatu 1147)
+ 10. ModStudio\tools: python3 crests_flags.py --apply 0:175 ; ... 175:350 ; ... 350:   (livecpk\Crests Claude)
+ 11. content\kits: rename kit_slots_UniColor_base.bin and kit_slots_UniformParameter_base.bin (Kit Slots rebuilds its cache: start the game twice)
+ 12. ModStudio\tools: python3 test_kickofflooks.py ; CupsLab: python3.14 check_world.py
+
+8 Dec 2026 (v8e): after step 2 run  python3.14 world_cups_v8e.py --apply  (Torneo Apertura 292, Torneo Clausura 293, CAF Super Cup 294 of 4)
