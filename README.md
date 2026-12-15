@@ -10,7 +10,8 @@ Not affiliated with Konami, the SP Football Life team or any club or competition
 
 | Folder | What it does |
 | --- | --- |
-| `lua/` | Sider Lua modules. `TondelaAdboards.lua` serves a custom LED advertising-board movie for one club's home matches. |
+| `lua/` | Sider Lua modules we wrote: adboards per competition (`CompetitionAdboards`, `IntercontinentalAdboards`, `TondelaAdboards`), competition looks for kick-off matches (`KickoffLooks`), finals from the menu (`FinalExhibition`), competition menus (`CompeMenus`), club intros, cinematics and commentary mixes, stadium aerials, home stadium fix, and `ReplayCoin` (picks one replay engine per launch). They expect content folders (videos, pictures) that are not included. |
+| `lua/probes/` | Read-only logging modules used to find where the game keeps its state. They change nothing in the game. |
 | `tools/` | Python helpers for the game's menu `.bin` files (`fl27bin.py`, `txp2.py`, `lzss.c`). |
 | `tools/scoreboards/` | Scripts that generate and validate scoreboard packs from JSON configs. |
 | `tools/cupslab/` | The "Cups Lab" chain: patches and checks (`check_world.py`) that run after a Mod Studio build to add custom cups. |
