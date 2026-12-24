@@ -7,20 +7,26 @@
         (ler memoria, seguir ponteiros, vigiar um valor, medir tempos de frame, saber a que DLL pertence um endereco);
       - mantem um "estou vivo" em state.txt (de 10 em 10 s) com os FPS e o jogo em curso;
       - caixa negra: escreve UMA linha com data e hora em blackbox.log quando se escolhem as equipas, quando o jogo
-        comeca a carregar e quando se sai do jogo (o sider.log nao tem horas e e apagado a cada arranque).
+        comeca a carregar e quando se sai do jogo (o sider.log nao tem horas e e apagado a cada arranque);
+      - gravador (0.2.0): as vigias marcadas com "rec" escrevem cada mudanca, com data, hora e frame, em rec.log.
+        As vigias de arranque vem de auto.txt (uma por linha, sem pedido nem token; so "watch", "unwatch" e "mark"),
+        para o jogo ficar a ser registado sem ninguem ter de estar a olhar.
+        Um endereco pode ser "j@ENDERECO+DESLOC": o destino do salto (E9) que um gancho escreveu nesse ENDERECO,
+        mais o deslocamento - serve para chegar a memoria que outro modulo reserva num sitio diferente em cada sessao.
 
     O que NAO faz
-      - nao escreve em disco durante o jogo corrido: so nos momentos acima e quando ha um pedido;
+      - nao escreve em disco a cada frame: so nos momentos acima, quando ha um pedido e, com o gravador, uma vez
+        de meio em meio segundo SE alguma vigia mudou (uma vigia que mude sem parar e desligada sozinha);
       - nao altera a memoria do jogo. A escrita existe (comando "write") mas vem desligada: ALLOW_WRITE = false.
         Aviso: com ALLOW_WRITE = true, quem conseguir escrever na pasta live passa a poder mexer na memoria do jogo.
       - nao usa funcoes anonimas como handlers (crash sider.dll+0x2ff8) nem pcall.
 
     Instalacao (so a conversa mestre): copiar para SiderAddons\modules e por   lua.module = "cr_probe.lua"
-    como ULTIMA linha de modulos do sider.ini (depois do globo_nosso.lua). Precisa do memwrite-fix.lua em primeiro.
+    na linha imediatamente ANTES do globo_nosso.lua (o globo e sempre o ultimo modulo). Precisa do memwrite-fix.lua em primeiro.
     Para desligar: comentar a linha. Para o calar sem o tirar: ENABLED = false.
 ]]--
 
-local m = { version = "0.1.0", name = "cr_probe" }
+local m = { version = "0.2.0", name = "cr_probe" }
 
 local ENABLED      = true
 local LIVE_DIR     = "C:\\FL27Tools\\claude-rules\\live\\"
@@ -30,6 +36,9 @@ local HEARTBEAT_S  = 10        -- segundos entre atualizacoes do state.txt
 local BLACKBOX     = true
 local MAX_SAMPLES  = 4096      -- amostras guardadas por vigia
 local MAX_FRAMES   = 36000     -- frames guardadas numa medicao (5 min a 120 fps)
+local REC_QUEUE    = 200       -- linhas do gravador a espera da proxima escrita (o resto conta-se como perdido)
+local REC_STORM    = 120       -- mudancas de uma vigia por janela de HEARTBEAT_S acima das quais deixa de ser gravada
+local REC_MAX      = 20000     -- linhas do gravador por sessao do jogo
 
 local ffi = ffi
 local C = ffi.C
@@ -65,6 +74,7 @@ local S = {
     watches = {}, worder = {},
     cap = nil,                               -- medicao de frames em curso
     match = "-", writes = 0,
+    recq = {}, rec_lost = 0, rec_total = 0, has_rec = false,
 }
 
 local function now()
@@ -165,20 +175,79 @@ local function reply(id, verb, ok, lines)
     append("out.txt", string.format("#BEGIN %d %s\n%s\n#END %d %s\n", id, verb, table.concat(lines, "\n"), id, ok and "ok" or "erro"))
 end
 
+-- ---------------------------------------------------------------- gravador (rec.log)
+local function rec_push(text)
+    if S.rec_total >= REC_MAX then return end
+    local q = S.recq
+    if #q >= REC_QUEUE then S.rec_lost = S.rec_lost + 1; return end
+    q[#q + 1] = string.format("%s f=%d %s", os.date("%Y-%m-%d %H:%M:%S"), S.frame, text)
+end
+
+local function rec_flush()
+    local q = S.recq
+    if #q == 0 then return end
+    if S.rec_lost > 0 then
+        q[#q + 1] = string.format("... %d mudancas nao gravadas (fila cheia)", S.rec_lost)
+        S.rec_lost = 0
+    end
+    S.rec_total = S.rec_total + #q
+    if S.rec_total >= REC_MAX then q[#q + 1] = "... limite de linhas desta sessao atingido: gravacao parada" end
+    append("rec.log", table.concat(q, "\n") .. "\n")
+    S.recq = {}
+end
+
 local function blackbox(text)
     if BLACKBOX then
         append("blackbox.log", string.format("%s [%s] f=%d %s\n", os.date("%Y-%m-%d %H:%M:%S"), S.token, S.frame, text))
     end
+    if S.has_rec then                                     -- os mesmos marcos no gravador, para a linha do tempo se ler sozinha
+        rec_push("== " .. text)
+        rec_flush()
+    end
+end
+
+-- endereco de uma vigia: um numero, ou "j@ENDERECO+DESLOC" (destino do salto E9 escrito nesse endereco, mais DESLOC)
+local function parse_addr(x)
+    local n = tonumber(x)
+    if n then return { base = n } end
+    local a, sign, o = tostring(x):match("^j@(0[xX]%x+)([%+%-]?)(%w*)$")
+    local base = a and tonumber(a)
+    if not base then return nil end
+    local off = 0
+    if o ~= "" then
+        off = tonumber(o)
+        if not off then return nil end
+    end
+    return { base = base, jmp = true, add = (sign == "-") and -off or off }
+end
+
+local function resolve(spec)
+    if not spec.jmp then return spec.base end
+    local s = rd(spec.base, 5)
+    if not s or s:byte(1) ~= 0xE9 then return nil end     -- o gancho nao esta la (ainda, ou ja nao)
+    local rel = s:byte(2) + s:byte(3) * 2^8 + s:byte(4) * 2^16 + s:byte(5) * 2^24
+    if rel >= 2^31 then rel = rel - 2^32 end
+    return spec.base + 5 + rel + spec.add
+end
+
+local function spec_text(spec)
+    if not spec.jmp then return string.format("0x%x", spec.base) end
+    local r = resolve(spec)
+    return string.format("j@0x%x%+d -> %s", spec.base, spec.add, r and string.format("0x%x", r) or "sem salto")
 end
 
 local function heartbeat(t)
     local f = io.open(LIVE_DIR .. "state.txt", "w")
     if not f then return end
     local fps = (S.sum > 0) and (S.n / S.sum) or 0
-    f:write(string.format("token=%s\nversion=%s\ntime=%s\nframe=%d\nfps=%.1f\nworst_ms=%.1f\nmatch=%s\nlast_id=%d\nwrite=%s\nwatches=%d\nwrites_done=%d\n",
+    f:write(string.format("token=%s\nversion=%s\ntime=%s\nframe=%d\nfps=%.1f\nworst_ms=%.1f\nmatch=%s\nlast_id=%d\nwrite=%s\nwatches=%d\nwrites_done=%d\nrec_lines=%d\n",
         S.token, m.version, os.date("%Y-%m-%d %H:%M:%S"), S.frame, fps, S.max * 1000, S.match, S.last_id,
-        ALLOW_WRITE and "on" or "off", #S.worder, S.writes))
+        ALLOW_WRITE and "on" or "off", #S.worder, S.writes, S.rec_total))
     f:close()
+    for i = 1, #S.worder do
+        local w = S.watches[S.worder[i]]
+        if w then w.rec_n = 0 end
+    end
     S.n, S.sum, S.max, S.t_beat = 0, 0, 0, t
 end
 
@@ -258,15 +327,19 @@ local function do_cmd(id, verb, a)
         local addr = num(a[1])
         if not addr then return false, { "uso: whois ENDERECO" } end
         return true, whois(addr)
-    elseif verb == "watch" then                          -- watch NOME TIPO ENDERECO cada=N [desloc...]
-        local name, ty, addr, every = a[1], a[2], num(a[3]), num(a[4]) or 1
-        if not name or not SIZES[ty or ""] or not addr then return false, { "uso: watch NOME TIPO ENDERECO CADA_N_FRAMES [desloc...]" } end
-        local offs = {}
-        for i = 5, #a do offs[#offs + 1] = num(a[i]) or 0 end
+    elseif verb == "watch" then                          -- watch NOME TIPO ENDERECO cada=N [desloc...] [rec]
+        local name, ty, spec, every = a[1], a[2], parse_addr(a[3]), num(a[4]) or 1
+        if not name or not SIZES[ty or ""] or not spec then
+            return false, { "uso: watch NOME TIPO ENDERECO CADA_N_FRAMES [desloc...] [rec]   (ENDERECO: numero ou j@ENDERECO+DESLOC)" } end
+        local offs, rec = {}, false
+        for i = 5, #a do
+            if a[i] == "rec" then rec = true else offs[#offs + 1] = num(a[i]) or 0 end
+        end
         if not S.watches[name] then S.worder[#S.worder + 1] = name end
-        S.watches[name] = { ty = ty, addr = addr, offs = offs, every = math.max(1, every), last = nil, changes = 0,
-                            n = 0, head = 0, t = {}, f = {}, v = {} }
-        return true, { "a vigiar " .. name }
+        S.watches[name] = { ty = ty, spec = spec, addr = spec.base, offs = offs, every = math.max(1, every), last = nil,
+                            changes = 0, n = 0, head = 0, t = {}, f = {}, v = {}, rec = rec, rec_n = 0 }
+        if rec then S.has_rec = true end
+        return true, { "a vigiar " .. name .. (rec and " (gravado em rec.log)" or "") }
     elseif verb == "unwatch" then
         if a[1] == "all" or not a[1] then S.watches, S.worder = {}, {} else
             S.watches[a[1]] = nil
@@ -279,7 +352,8 @@ local function do_cmd(id, verb, a)
         for _, name in ipairs(S.worder) do
             local w = S.watches[name]
             if w and (not only or only == "all" or only == name) then
-                out[#out + 1] = string.format("%s %s 0x%x cada=%d mudancas=%d atual=%s", name, w.ty, w.addr, w.every, w.changes, tostring(w.last))
+                out[#out + 1] = string.format("%s %s %s cada=%d mudancas=%d atual=%s%s", name, w.ty, spec_text(w.spec), w.every, w.changes,
+                    tostring(w.last), w.rec and " rec" or "")
                 local cnt = math.min(w.n, last)
                 for k = cnt - 1, 0, -1 do
                     local i = ((w.head - 1 - k) % MAX_SAMPLES) + 1
@@ -383,9 +457,19 @@ function m.display_frame()
     for i = 1, #wo do
         local w = S.watches[wo[i]]
         if w and S.frame % w.every == 0 then
-            local a = follow(w.addr, w.offs)
+            local base = resolve(w.spec)
+            local a = base and follow(base, w.offs)
             local v = a and typed(a, w.ty) or "ilegivel"
             if v ~= w.last then
+                if w.rec then
+                    w.rec_n = w.rec_n + 1
+                    if w.rec_n > REC_STORM then
+                        w.rec, w.rec_off = false, true
+                        rec_push(string.format("%s muda demasiado (mais de %d vezes em %d s): gravacao parada ate ao proximo jogo", wo[i], REC_STORM, HEARTBEAT_S))
+                    else
+                        rec_push(string.format("%s=%s (%s)", wo[i], v, w.last and ("era " .. w.last) or "primeira leitura"))
+                    end
+                end
                 w.last = v
                 w.changes = w.changes + 1
                 w.head = (w.head % MAX_SAMPLES) + 1
@@ -396,6 +480,7 @@ function m.display_frame()
     end
     if S.frame % POLL_FRAMES == 0 then
         poll()
+        rec_flush()
         if t - S.t_beat >= HEARTBEAT_S then heartbeat(t) end
     end
 end
@@ -406,12 +491,44 @@ function m.set_teams(ctx, home, away)
 end
 
 function m.after_set_conditions(ctx)
+    for i = 1, #S.worder do                               -- jogo novo: as vigias caladas por mudarem demais voltam a gravar
+        local w = S.watches[S.worder[i]]
+        if w and w.rec_off then w.rec, w.rec_off, w.rec_n = true, nil, 0 end
+    end
     blackbox(string.format("JOGO A CARREGAR %s estadio=%s", S.match, tostring(ctx and ctx.stadium)))
 end
 
 function m.context_reset(ctx)
     blackbox("SAIDA DO JOGO " .. S.match)
     S.match = "-"
+end
+
+-- vigias de arranque: live\auto.txt, uma por linha, "#" = comentario. So comandos que nao mexem em nada.
+local AUTO_VERBS = { watch = true, unwatch = true, mark = true }
+
+local function run_auto()
+    local f = io.open(LIVE_DIR .. "auto.txt", "r")
+    if not f then return 0 end
+    local text = f:read("*a") or ""
+    f:close()
+    local n = 0
+    for line in text:gmatch("[^\r\n]+") do
+        local parts = {}
+        for w in line:gmatch("%S+") do parts[#parts + 1] = w end
+        local verb = parts[1]
+        if verb and verb:sub(1, 1) ~= "#" then
+            if AUTO_VERBS[verb] then
+                local args = {}
+                for i = 2, #parts do args[#args + 1] = parts[i] end
+                local ok, lines = do_cmd(0, verb, args)
+                if ok then n = n + 1 end
+                blackbox(string.format("AUTO %s: %s", ok and "ok" or "ERRO", line) .. ((not ok and lines and lines[1]) and (" - " .. lines[1]) or ""))
+            else
+                blackbox("AUTO recusado (so watch, unwatch e mark): " .. line)
+            end
+        end
+    end
+    return n
 end
 
 function m.init(ctx)
@@ -428,11 +545,13 @@ function m.init(ctx)
     S.t_beat = 0
     heartbeat(now())
     blackbox(string.format("ARRANQUE cr_probe %s write=%s", m.version, ALLOW_WRITE and "on" or "off"))
+    local nauto = run_auto()
     ctx.register("display_frame", m.display_frame)
     ctx.register("set_teams", m.set_teams)
     ctx.register("after_set_conditions", m.after_set_conditions)
     ctx.register("context_reset", m.context_reset)
-    log(string.format("cr_probe %s: pronto, canal em %s, token %s, escrita %s", m.version, LIVE_DIR, S.token, ALLOW_WRITE and "LIGADA" or "desligada"))
+    log(string.format("cr_probe %s: pronto, canal em %s, token %s, escrita %s, %d comando(s) de arranque (auto.txt)", m.version, LIVE_DIR, S.token,
+        ALLOW_WRITE and "LIGADA" or "desligada", nauto))
 end
 
 return m

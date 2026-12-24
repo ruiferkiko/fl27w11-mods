@@ -21,7 +21,7 @@ Nenhum comando altera o jogo. O que é para instalar sai para `staging/` e é a 
 | `data/` | índices SQLite do exe e do sider.dll (derivados) | sim, refazem-se com `atlas build --xrefs` |
 | `reports/` | relatórios em Markdown | sim |
 | `staging/` | o que foi gerado para instalar (módulos Lua) | depois de instalado |
-| `live/` | canal com a sonda dentro do jogo (`state.txt`, `cmd.txt`, `out.txt`, `blackbox.log`) | só com o jogo fechado |
+| `live/` | canal com a sonda dentro do jogo (`state.txt`, `cmd.txt`, `out.txt`, `blackbox.log`, `auto.txt`, `rec.log`) | só com o jogo fechado |
 
 ## Comandos
 
@@ -85,7 +85,7 @@ Módulo do Sider que responde a pedidos deixados em `live/cmd.txt` enquanto o jo
 caixa negra nos momentos de escolha de equipas / carregar / sair, e as respostas a pedidos.
 
 ```
-cr.py live install            copia a sonda para staging (o mestre instala: última linha de módulo do sider.ini)
+cr.py live install            copia a sonda para staging (o mestre instala: linha imediatamente antes do globo_nosso.lua)
 cr.py live status             está a correr? FPS, jogo em curso, últimas linhas da caixa negra
 cr.py live r 0x14252f2f0 8    ler bytes
 cr.py live t f32 ADDR 0x10 0x8   seguir ponteiros ([[ADDR]+0x10]+0x8) e ler com tipo
@@ -94,9 +94,28 @@ cr.py live watch NOME u32 ADDR 1 ; cr.py live watches NOME    vigiar um valor, r
 cr.py live frames 20 [NOME]   tempos de frame durante 20 s (histograma, piores frames, mudanças da vigia)
 cr.py live find HEX DE ATE    procurar bytes na memória
 cr.py live mark texto         deixar uma marca com hora na caixa negra
+cr.py live rec [N] [TEXTO]    gravador: últimas N linhas de live/rec.log (só as que têm TEXTO)
 ```
 
-Testes fora do jogo: `python3 tests/test_probe.py` (LuaJIT via `pip install lupa` e um substituto das funções
+### Gravador (sonda 0.2.0)
+
+Para o jogo ficar registado sem ninguém estar a olhar. A sonda lê `live/auto.txt` no arranque (uma vigia por linha,
+`#` = comentário; só aceita `watch`, `unwatch` e `mark`, nunca escrita) e cada vigia marcada com `rec` escreve em
+`live/rec.log` uma linha por mudança, com data, hora e frame. Os marcos da caixa negra (equipas, carregar, sair)
+vão para o mesmo ficheiro. Escreve no máximo uma vez de meio em meio segundo e só se algo mudou; uma vigia que mude
+mais de 120 vezes em 10 s fica calada até ao jogo seguinte; 20 000 linhas por sessão no máximo.
+
+```
+watch NOME TIPO ENDERECO CADA_N_FRAMES [desloc...] [rec]
+watch cam_tipo u8 j@0x140879ea3+0x110 1 0x44 rec
+```
+
+`j@ENDERECO+N` é o destino do salto (E9) que um gancho escreveu em ENDERECO, mais N: serve para chegar à memória que
+outro módulo reserva num sítio diferente em cada sessão. Se o salto não estiver lá, a vigia lê "ilegivel".
+Vigias prontas em `probe/auto/` (`auto-camara.txt`: câmara do jogo, câmara pedida nas opções e o modo câmara livre
+do BroadCastCam). O minuto do jogo ainda não entra: cruza-se a hora com as linhas `[mm:ss]` do MatchFocus no sider.log.
+
+Testes fora do jogo: `python3 tests/test_probe.py` e `python3 tests/test_probe_rec.py` (LuaJIT via `pip install lupa` e um substituto das funções
 do Windows em `tests/shim.c`).
 
 ## Regras de segurança que a ferramenta respeita

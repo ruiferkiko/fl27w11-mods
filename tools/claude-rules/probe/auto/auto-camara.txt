@@ -1,0 +1,15 @@
+# Claude Rules - vigias de arranque da sonda (copiar para C:\FL27Tools\claude-rules\live\auto.txt)
+# Caso: camara presa na broadcast depois de bolas paradas (24 dez 2026).
+# O BroadCastCam poe um salto em 0x140879ea3 (seletor de camara do jogo). O destino desse salto fica 0x300 depois
+# do inicio da memoria que ele reserva, por isso "j@0x140879ea3+N" = inicio + 0x300 + N.
+#   cam_livre : 1 = "modo camara livre" do BroadCastCam ligado (FreeCam, ou MatchFocus na camara do arbitro e nas cenas)
+#   cam_jogo  : camara que o jogo esta a usar (1-9 = de jogo, 13 = livre, 14 = canto, 15 = pontape de baliza)
+#   cam_tipo  : camara pedida nas opcoes do jogo (o byte que o BroadCastCam troca por 3)
+#   fase      : 3 = bola parada a espera, 2 = bola fora
+#   bp_fk / bp_canto : opcoes freekick_broadcast e corner_broadcast em vigor
+watch cam_livre u8  j@0x140879ea3+0x10a 1 rec
+watch cam_jogo  u32 j@0x140879ea3+0x118 1 rec
+watch cam_tipo  u8  j@0x140879ea3+0x110 1 0x44 rec
+watch fase      u32 j@0x140879ea3+0x100 2 0x116c rec
+watch bp_fk     u8  j@0x140879ea3+0x108 60 rec
+watch bp_canto  u8  j@0x140879ea3+0x109 60 rec

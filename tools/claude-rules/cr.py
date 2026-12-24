@@ -30,6 +30,7 @@ So leitura por omissao: nenhum comando altera o jogo. O unico comando que produz
   python cr.py live whois 0x7ff9a7120000    a que DLL pertence um endereco
   python cr.py live watch NOME u32 ADDR 1   vigiar um valor (regista cada mudanca);  live watches NOME
   python cr.py live frames 20 [NOME]        medir tempos de frame durante 20 s
+  python cr.py live rec [N] [TEXTO]         gravador: ultimas linhas de live/rec.log (vigias "rec" de live/auto.txt)
   python cr.py report                       relatorio geral do estado
 """
 import argparse
@@ -998,6 +999,23 @@ def cmd_live(c, a):
             for l in tail:
                 print('    ' + l)
         return
+    if a.action == 'rec':
+        # gravador da sonda: live rec [N] [TEXTO]  -> ultimas N linhas de rec.log (so as que tem TEXTO)
+        rp = os.path.join(live_dir(c), 'rec.log')
+        if not os.path.exists(rp):
+            print('gravador: ainda nao ha live/rec.log (sonda 0.2.0+, com vigias "rec" em live/auto.txt)')
+            return
+        args = list(getattr(a, 'args', None) or [])
+        n = 80
+        if args and args[0].isdigit():
+            n = int(args.pop(0))
+        needle = ' '.join(args).lower()
+        with open(rp, encoding='utf-8', errors='replace') as f:
+            lines = [l for l in f.read().splitlines() if not needle or needle in l.lower()]
+        print('gravador: %d linha(s)%s, a mostrar as ultimas %d' % (len(lines), (' com "%s"' % needle) if needle else '', min(n, len(lines))))
+        for l in lines[-n:]:
+            print('  ' + l)
+        return
     if a.action == 'install':
         os.makedirs(c.staging, exist_ok=True)
         src = os.path.join(HERE, 'probe', 'cr_probe.lua')
@@ -1008,7 +1026,7 @@ def cmd_live(c, a):
             f.write(text)
         live_dir(c)
         print('copiado para staging (NAO instalado no jogo): %s' % dst)
-        print('instalar (so o mestre): copiar para SiderAddons\\modules e por como ULTIMA linha de modulo do sider.ini:')
+        print('instalar (so o mestre): copiar para SiderAddons\\modules e por na linha imediatamente ANTES do globo_nosso.lua:')
         print('  lua.module = "cr_probe.lua"')
         return
     # ---- pedidos
@@ -1138,7 +1156,7 @@ def main():
     p.add_argument('text', nargs='?'); p.add_argument('--tag', action='append'); p.add_argument('--how', default='inferido', choices=kbmod.HOW)
     p = add('live', cmd_live)
     p.add_argument('action', choices=['status', 'install', 'send', 'ping', 'r', 't', 'whois', 'watch', 'unwatch', 'watches',
-                                      'frames', 'find', 'write', 'mark'])
+                                      'frames', 'find', 'write', 'mark', 'rec'])
     p.add_argument('args', nargs='*'); p.add_argument('--wait', type=float); p.add_argument('--save', action='store_true',
                                                                                              help='guardar a resposta nas notas')
     add('report', cmd_report)
